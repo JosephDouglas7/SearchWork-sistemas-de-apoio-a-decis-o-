@@ -1,4 +1,3 @@
-import os
 import webbrowser
 from pathlib import Path
 from urllib.parse import quote, quote_plus
@@ -25,39 +24,89 @@ CIDADES = [
     "Várzea PB",
 ]
 
+TODAS_LOJAS = [
+    "Mercado Livre",
+    "OLX",
+    "Amazon",
+    "Magazine Luiza",
+    "Casas Bahia",
+    "KaBuM!",
+    "AliExpress",
+    "Americanas",
+    "Shopee",
+    "Pichau",
+    "Carrefour",
+]
+
+
+def obter_prioridade_produto(produto):
+    termo = produto.lower()
+
+    if any(
+        p in termo
+        for p in [
+            "celular",
+            "notebook",
+            "computador",
+            "hardware",
+            "placa",
+            "mouse",
+            "teclado",
+            "monitor",
+        ]
+    ):
+        return ["KaBuM!", "Pichau", "Amazon", "Mercado Livre"]
+
+    if "livro" in termo:
+        return ["Amazon", "Americanas", "Mercado Livre"]
+
+    if any(
+        p in termo
+        for p in [
+            "geladeira",
+            "fogão",
+            "micro-ondas",
+            "microondas",
+            "tv",
+            "eletrodoméstico",
+        ]
+    ):
+        return ["Carrefour", "Casas Bahia", "Magazine Luiza", "Mercado Livre"]
+
+    return ["Mercado Livre", "Shopee", "Amazon", "OLX", "AliExpress"]
+
 
 def gerar_links(produto, marca, preco_maximo, cidades):
-    termo_produto = " ".join(
-        parte for parte in [produto, marca] if parte
-    ).strip()
-
+    termo_produto = " ".join(parte for parte in [produto, marca] if parte).strip()
     preco_centavos = int(preco_maximo * 100)
     links = []
 
     # Lojas nas quais a localização regional é útil
     for cidade in cidades:
-        termo_local = f"{termo_produto} {cidade}"
+        termo_local = f"{termo_produto} {cidade}".strip()
 
-        links.extend([
-            {
-                "loja": "Mercado Livre",
-                "cidade": cidade,
-                "url": (
-                    "https://lista.mercadolivre.com.br/"
-                    f"{quote(termo_local.replace(' ', '-'))}"
-                    f"_PriceRange_0-{int(preco_maximo)}"
-                ),
-            },
-            {
-                "loja": "OLX",
-                "cidade": cidade,
-                "url": (
-                    "https://www.olx.com.br/brasil"
-                    f"?q={quote_plus(termo_local)}"
-                    f"&pe={int(preco_maximo)}"
-                ),
-            },
-        ])
+        links.extend(
+            [
+                {
+                    "loja": "Mercado Livre",
+                    "cidade": cidade,
+                    "url": (
+                        "https://lista.mercadolivre.com.br/"
+                        f"{quote(termo_local.replace(' ', '-'))}"
+                        f"_PriceRange_0-{int(preco_maximo)}"
+                    ),
+                },
+                {
+                    "loja": "OLX",
+                    "cidade": cidade,
+                    "url": (
+                        "https://www.olx.com.br/brasil"
+                        f"?q={quote_plus(termo_local)}"
+                        f"&pe={int(preco_maximo)}"
+                    ),
+                },
+            ]
+        )
 
     # Lojas nacionais
     links_nacionais = [
@@ -135,50 +184,76 @@ def gerar_links(produto, marca, preco_maximo, cidades):
 
 
 def classificar_links(produto, links):
-    produto = produto.lower()
-
-    if any(p in produto for p in [
-        "celular", "notebook", "computador", "hardware",
-        "placa", "mouse", "teclado", "monitor"
-    ]):
-        prioridade = ["KaBuM!", "Pichau", "Amazon", "Mercado Livre"]
-
-    elif "livro" in produto:
-        prioridade = ["Amazon", "Americanas", "Mercado Livre"]
-
-    elif any(p in produto for p in [
-        "geladeira", "fogão", "micro-ondas",
-        "microondas", "tv", "eletrodoméstico"
-    ]):
-        prioridade = [
-            "Carrefour",
-            "Casas Bahia",
-            "Magazine Luiza",
-            "Mercado Livre",
-        ]
-
-    else:
-        prioridade = [
-            "Mercado Livre",
-            "Shopee",
-            "Amazon",
-            "OLX",
-            "AliExpress",
-        ]
-
+    prioridade = obter_prioridade_produto(produto)
     ordem = {loja: indice for indice, loja in enumerate(prioridade)}
 
     return sorted(
         links,
-        key=lambda item: ordem.get(item["loja"], len(prioridade))
+        key=lambda item: ordem.get(item["loja"], len(prioridade)),
     )
 
 
-def criar_relatorio(produto, marca, preco, links):
-    linhas = []
-
+def calcular_ranking_lojas(produto, links):
+    prioridade = obter_prioridade_produto(produto)
+    contagem_links = {}
     for item in links:
-        linhas.append(
+        loja = item["loja"]
+        contagem_links[loja] = contagem_links.get(loja, 0) + 1
+
+    ranking = []
+    for loja in TODAS_LOJAS:
+        if loja in prioridade:
+            idx = prioridade.index(loja)
+            # 1º lugar = 98%, 2º = 88%, 3º = 78%, etc.
+            pontuacao = max(55, 98 - idx * 10)
+            motivo = f"Alta aderência para \"{produto}\""
+        else:
+            pontuacao = 40
+            motivo = "Opção complementar de catálogo"
+
+        ranking.append(
+            {
+                "loja": loja,
+                "pontuacao": pontuacao,
+                "qtd_links": contagem_links.get(loja, 0),
+                "motivo": motivo,
+            }
+        )
+
+    ranking.sort(key=lambda r: (-r["pontuacao"], -r["qtd_links"], r["loja"]))
+    return ranking
+
+
+def criar_relatorio(produto, marca, preco, links):
+    ranking = calcular_ranking_lojas(produto, links)
+    melhor_loja = ranking[0] if ranking else None
+
+    linhas_barras = []
+    for pos, item in enumerate(ranking, start=1):
+        destaque_cls = " melhor" if pos == 1 else ""
+        badge = '<span class="badge">Melhor loja</span>' if pos == 1 else ""
+        linhas_barras.append(
+            f"""
+        <div class="barra-linha{destaque_cls}">
+            <div class="barra-topo">
+                <div class="barra-titulo">
+                    <span class="pos">#{pos}</span>
+                    <strong>{item['loja']}</strong>
+                    {badge}
+                    <small class="motivo">• {item['motivo']} ({item['qtd_links']} link(s))</small>
+                </div>
+                <span class="pontuacao">{item['pontuacao']}%</span>
+            </div>
+            <div class="barra-trilha">
+                <div class="barra-preenchimento" style="width: {item['pontuacao']}%;"></div>
+            </div>
+        </div>
+        """
+        )
+
+    linhas_cards = []
+    for item in links:
+        linhas_cards.append(
             f"""
         <a href="{item['url']}" class="loja" target="_blank" rel="noopener noreferrer">
             <strong>{item['loja']}</strong>
@@ -188,7 +263,17 @@ def criar_relatorio(produto, marca, preco, links):
         """
         )
 
-    preco_formatado = f"{preco:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    preco_formatado = (
+        f"{preco:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+    )
+
+    destaque_texto = (
+        f"Melhor loja para <strong>{produto}</strong>: "
+        f"<span class='destaque-nome'>{melhor_loja['loja']}</span> "
+        f"({melhor_loja['pontuacao']}% de aderência)"
+        if melhor_loja
+        else ""
+    )
 
     html = f"""<!DOCTYPE html>
 <html lang="pt-BR">
@@ -207,7 +292,7 @@ body {{
 }}
 
 .container {{
-    max-width: 850px;
+    max-width: 900px;
     margin: auto;
 }}
 
@@ -223,11 +308,94 @@ body {{
     margin-top: 0;
 }}
 
-.resumo {{
-    padding: 18px;
+.resumo, .ranking-box {{
+    padding: 20px;
     margin-bottom: 20px;
     background: white;
     border-radius: 12px;
+    border: 1px solid #dce2ea;
+}}
+
+.ranking-box h2 {{
+    margin: 0 0 6px 0;
+    font-size: 18px;
+}}
+
+.melhor-banner {{
+    margin: 0 0 18px 0;
+    padding: 12px 14px;
+    background: #eef5ff;
+    border-left: 4px solid #1769e0;
+    border-radius: 8px;
+    font-size: 14px;
+}}
+
+.destaque-nome {{
+    color: #1769e0;
+    font-weight: bold;
+}}
+
+.barra-linha {{
+    margin-bottom: 14px;
+}}
+
+.barra-topo {{
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 6px;
+    font-size: 14px;
+}}
+
+.barra-titulo {{
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 6px;
+}}
+
+.pos {{
+    color: #64748b;
+    font-weight: bold;
+    min-width: 24px;
+}}
+
+.badge {{
+    background: #16a34a;
+    color: white;
+    font-size: 11px;
+    font-weight: bold;
+    padding: 2px 8px;
+    border-radius: 999px;
+}}
+
+.motivo {{
+    color: #64748b;
+    font-size: 12px;
+}}
+
+.pontuacao {{
+    font-weight: bold;
+    color: #243040;
+}}
+
+.barra-trilha {{
+    width: 100%;
+    height: 12px;
+    background: #e9eef5;
+    border-radius: 999px;
+    overflow: hidden;
+}}
+
+.barra-preenchimento {{
+    height: 100%;
+    background: #64748b;
+    border-radius: 999px;
+}}
+
+.barra-linha.melhor .barra-preenchimento {{
+    background: #1769e0;
 }}
 
 .lojas {{
@@ -277,8 +445,14 @@ body {{
     <strong>Preço máximo:</strong> R$ {preco_formatado}
 </section>
 
+<section class="ranking-box">
+    <h2>📊 Tabela de barras — Melhor loja para comprar</h2>
+    <p class="melhor-banner">{destaque_texto}</p>
+    {''.join(linhas_barras)}
+</section>
+
 <section class="lojas">
-{''.join(linhas)}
+{''.join(linhas_cards)}
 </section>
 </main>
 </body>
@@ -298,14 +472,12 @@ def iniciar_interface():
     janela.geometry("450x520")
     janela.resizable(False, False)
 
-    # Estilo dos componentes
     style = ttk.Style()
     style.theme_use("clam")
 
     container = ttk.Frame(janela, padding="25")
     container.pack(fill=tk.BOTH, expand=True)
 
-    # Título da Interface
     titulo = ttk.Label(
         container,
         text="🔎 Buscador de Produtos",
@@ -322,24 +494,28 @@ def iniciar_interface():
     )
     subtitulo.pack(anchor="w", pady=(0, 20))
 
-    # Campo 1: Produto
-    ttk.Label(container, text="📦 Produto *", font=("Segoe UI", 10, "bold")).pack(anchor="w")
+    ttk.Label(container, text="📦 Produto *", font=("Segoe UI", 10, "bold")).pack(
+        anchor="w"
+    )
     ent_produto = ttk.Entry(container, font=("Segoe UI", 10))
     ent_produto.pack(fill=tk.X, pady=(3, 12))
     ent_produto.focus()
 
-    # Campo 2: Marca
-    ttk.Label(container, text="🏷️ Marca (opcional)", font=("Segoe UI", 10, "bold")).pack(anchor="w")
+    ttk.Label(
+        container, text="🏷️ Marca (opcional)", font=("Segoe UI", 10, "bold")
+    ).pack(anchor="w")
     ent_marca = ttk.Entry(container, font=("Segoe UI", 10))
     ent_marca.pack(fill=tk.X, pady=(3, 12))
 
-    # Campo 3: Preço
-    ttk.Label(container, text="💰 Preço Máximo (R$) *", font=("Segoe UI", 10, "bold")).pack(anchor="w")
+    ttk.Label(
+        container, text="💰 Preço Máximo (R$) *", font=("Segoe UI", 10, "bold")
+    ).pack(anchor="w")
     ent_preco = ttk.Entry(container, font=("Segoe UI", 10))
     ent_preco.pack(fill=tk.X, pady=(3, 12))
 
-    # Campo 4: Cidade
-    ttk.Label(container, text="📍 Cidade da Busca *", font=("Segoe UI", 10, "bold")).pack(anchor="w")
+    ttk.Label(
+        container, text="📍 Cidade da Busca *", font=("Segoe UI", 10, "bold")
+    ).pack(anchor="w")
     opcoes_cidade = ["Todas as Cidades"] + CIDADES
     combo_cidade = ttk.Combobox(
         container, values=opcoes_cidade, state="readonly", font=("Segoe UI", 10)
@@ -347,7 +523,6 @@ def iniciar_interface():
     combo_cidade.current(0)
     combo_cidade.pack(fill=tk.X, pady=(3, 22))
 
-    # Ação do Botão
     def ao_clicar_buscar():
         produto = ent_produto.get().strip()
         marca = ent_marca.get().strip()
@@ -381,12 +556,10 @@ def iniciar_interface():
         else:
             cidades_busca = [cidade_selecionada]
 
-        # Processa e gera o relatório
         links = gerar_links(produto, marca, preco, cidades_busca)
         links = classificar_links(produto, links)
         relatorio = criar_relatorio(produto, marca, preco, links)
 
-        # Abre no navegador
         webbrowser.open(relatorio.as_uri())
 
         messagebox.showinfo(
@@ -394,7 +567,6 @@ def iniciar_interface():
             f"Relatório gerado com {len(links)} pesquisas!\nO resultado foi aberto no seu navegador.",
         )
 
-    # Botão de Executar
     btn_buscar = tk.Button(
         container,
         text="🚀 Gerar Pesquisa",

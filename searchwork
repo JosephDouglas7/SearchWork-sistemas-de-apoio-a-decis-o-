@@ -1,3 +1,4 @@
+import math
 import os
 import shutil
 import webbrowser
@@ -26,6 +27,21 @@ CIDADES = [
     "Várzea PB",
 ]
 
+CIDADES_PROXIMAS_CAICO = {
+    "Caicó RN",
+    "São Fernando RN",
+    "Timbaúba dos Batistas RN",
+    "São José do Seridó RN",
+    "Cruzeta RN",
+    "Jardim do Seridó RN",
+    "São João do Sabugi RN",
+    "Serra Negra do Norte RN",
+    "Jucurutu RN",
+    "Florânia RN",
+    "Ouro Branco RN",
+    "Várzea PB",
+}
+
 TODAS_LOJAS = [
     "Mercado Livre",
     "OLX",
@@ -39,6 +55,68 @@ TODAS_LOJAS = [
     "Pichau",
     "Carrefour",
 ]
+
+# Notas base (0 a 100) para:
+# - proximidade_caico: presença regional/retirada ou estoque local no RN/NE
+# - entrega_rapida: velocidade logística típica para o interior do RN (Caicó)
+# - menor_preco: competitividade de preço/cupons/usados
+PERFIL_LOJAS = {
+    "Mercado Livre": {
+        "proximidade_caico": 78,
+        "entrega_rapida": 86,
+        "menor_preco": 82,
+    },
+    "OLX": {
+        "proximidade_caico": 95,
+        "entrega_rapida": 84,
+        "menor_preco": 88,
+    },
+    "Amazon": {
+        "proximidade_caico": 62,
+        "entrega_rapida": 85,
+        "menor_preco": 78,
+    },
+    "Magazine Luiza": {
+        "proximidade_caico": 76,
+        "entrega_rapida": 77,
+        "menor_preco": 74,
+    },
+    "Casas Bahia": {
+        "proximidade_caico": 68,
+        "entrega_rapida": 70,
+        "menor_preco": 73,
+    },
+    "KaBuM!": {
+        "proximidade_caico": 50,
+        "entrega_rapida": 68,
+        "menor_preco": 84,
+    },
+    "AliExpress": {
+        "proximidade_caico": 30,
+        "entrega_rapida": 45,
+        "menor_preco": 92,
+    },
+    "Americanas": {
+        "proximidade_caico": 58,
+        "entrega_rapida": 62,
+        "menor_preco": 72,
+    },
+    "Shopee": {
+        "proximidade_caico": 55,
+        "entrega_rapida": 66,
+        "menor_preco": 90,
+    },
+    "Pichau": {
+        "proximidade_caico": 48,
+        "entrega_rapida": 65,
+        "menor_preco": 85,
+    },
+    "Carrefour": {
+        "proximidade_caico": 52,
+        "entrega_rapida": 64,
+        "menor_preco": 75,
+    },
+}
 
 
 def abrir_no_chrome(url):
@@ -91,9 +169,6 @@ def obter_prioridade_produto(produto):
     ):
         return ["KaBuM!", "Pichau", "Amazon", "Mercado Livre"]
 
-    if "livro" in termo:
-        return ["Amazon", "Americanas", "Mercado Livre"]
-
     if any(
         p in termo
         for p in [
@@ -110,12 +185,58 @@ def obter_prioridade_produto(produto):
     return ["Mercado Livre", "Shopee", "Amazon", "OLX", "AliExpress"]
 
 
+def obter_pesos_criterios(produto):
+    """Retorna os pesos (soma = 1.0) para: proximo_caico, entrega_rapida, menor_preco."""
+    termo = produto.lower()
+
+    if any(
+        p in termo
+        for p in [
+            "geladeira",
+            "fogão",
+            "micro-ondas",
+            "microondas",
+            "tv",
+            "eletrodoméstico",
+        ]
+    ):
+        return {
+            "proximo_caico": 0.40,
+            "entrega_rapida": 0.35,
+            "menor_preco": 0.25,
+        }
+
+    if any(
+        p in termo
+        for p in [
+            "celular",
+            "notebook",
+            "computador",
+            "hardware",
+            "placa",
+            "mouse",
+            "teclado",
+            "monitor",
+        ]
+    ):
+        return {
+            "proximo_caico": 0.20,
+            "entrega_rapida": 0.35,
+            "menor_preco": 0.45,
+        }
+
+    return {
+        "proximo_caico": 0.30,
+        "entrega_rapida": 0.30,
+        "menor_preco": 0.40,
+    }
+
+
 def gerar_links(produto, marca, preco_maximo, cidades):
     termo_produto = " ".join(parte for parte in [produto, marca] if parte).strip()
     preco_centavos = int(preco_maximo * 100)
     links = []
 
-    # Lojas nas quais a localização regional é útil
     for cidade in cidades:
         termo_local = f"{termo_produto} {cidade}".strip()
 
@@ -142,7 +263,6 @@ def gerar_links(produto, marca, preco_maximo, cidades):
             ]
         )
 
-    # Lojas nacionais
     links_nacionais = [
         {
             "loja": "Amazon",
@@ -217,54 +337,119 @@ def gerar_links(produto, marca, preco_maximo, cidades):
     return links
 
 
-def classificar_links(produto, links):
+def calcular_ranking_lojas(produto, links, preco_maximo=None):
     prioridade = obter_prioridade_produto(produto)
-    ordem = {loja: indice for indice, loja in enumerate(prioridade)}
+    pesos = obter_pesos_criterios(produto)
 
-    return sorted(
-        links,
-        key=lambda item: ordem.get(item["loja"], len(prioridade)),
-    )
-
-
-def calcular_ranking_lojas(produto, links):
-    prioridade = obter_prioridade_produto(produto)
     contagem_links = {}
+    cidades_por_loja = {}
     for item in links:
         loja = item["loja"]
         contagem_links[loja] = contagem_links.get(loja, 0) + 1
+        cidades_por_loja.setdefault(loja, set()).add(item["cidade"])
 
     ranking = []
     for loja in TODAS_LOJAS:
+        perfil = PERFIL_LOJAS.get(
+            loja,
+            {"proximidade_caico": 50, "entrega_rapida": 50, "menor_preco": 50},
+        )
+
+        score_caico = float(perfil["proximidade_caico"])
+        score_entrega = float(perfil["entrega_rapida"])
+        score_preco = float(perfil["menor_preco"])
+
+        cidades_loja = cidades_por_loja.get(loja, set())
+        if "Caicó RN" in cidades_loja:
+            score_caico = min(100.0, score_caico + 8.0)
+        elif any(c in CIDADES_PROXIMAS_CAICO for c in cidades_loja):
+            score_caico = min(100.0, score_caico + 4.0)
+
+        # Ajuste leve conforme faixa de preço máximo informada
+        if preco_maximo is not None:
+            if preco_maximo <= 300 and loja in {"Shopee", "AliExpress", "Mercado Livre"}:
+                score_preco = min(100.0, score_preco + 5.0)
+            elif preco_maximo >= 2500 and loja in {
+                "Amazon",
+                "Magazine Luiza",
+                "Mercado Livre",
+                "KaBuM!",
+            }:
+                score_entrega = min(100.0, score_entrega + 4.0)
+
+        # Aderência ao tipo de produto
         if loja in prioridade:
             idx = prioridade.index(loja)
-            pontuacao = max(55, 98 - idx * 10)
+            aderencia_produto = max(60.0, 96.0 - idx * 8.0)
             motivo = f'Alta aderência para "{produto}"'
         else:
-            pontuacao = 40
+            aderencia_produto = 45.0
             motivo = "Opção complementar de catálogo"
+
+        nota_criterios = (
+            score_caico * pesos["proximo_caico"]
+            + score_entrega * pesos["entrega_rapida"]
+            + score_preco * pesos["menor_preco"]
+        )
+
+        # Score composto (0 a 100) combinando critérios + aderência ao produto
+        score_composto = round(0.75 * nota_criterios + 0.25 * aderencia_produto, 1)
 
         ranking.append(
             {
                 "loja": loja,
-                "pontuacao": pontuacao,
+                "probabilidade": 0.0,  # preenchido via softmax normalizado
+                "score_composto": score_composto,
+                "score_caico": round(score_caico, 1),
+                "score_entrega": round(score_entrega, 1),
+                "score_preco": round(score_preco, 1),
                 "qtd_links": contagem_links.get(loja, 0),
                 "motivo": motivo,
             }
         )
 
-    ranking.sort(key=lambda r: (-r["pontuacao"], -r["qtd_links"], r["loja"]))
+    # Softmax com temperatura para gerar probabilidades realistas (soma = 100%)
+    temperatura = 10.0
+    max_score = max(item["score_composto"] for item in ranking)
+    pesos_exp = [
+        math.exp((item["score_composto"] - max_score) / temperatura) for item in ranking
+    ]
+    soma_exp = sum(pesos_exp)
+
+    for item, w_exp in zip(ranking, pesos_exp):
+        item["probabilidade"] = round((w_exp / soma_exp) * 100.0, 1)
+
+    # Ajuste final de arredondamento para garantir soma exata de 100.0%
+    ranking.sort(
+        key=lambda r: (-r["probabilidade"], -r["score_composto"], -r["qtd_links"], r["loja"])
+    )
+    if ranking:
+        diferenca = round(100.0 - sum(r["probabilidade"] for r in ranking), 1)
+        ranking[0]["probabilidade"] = round(ranking[0]["probabilidade"] + diferenca, 1)
+
     return ranking
 
 
+def classificar_links(produto, links, preco_maximo=None):
+    ranking = calcular_ranking_lojas(produto, links, preco_maximo=preco_maximo)
+    ordem = {item["loja"]: indice for indice, item in enumerate(ranking)}
+
+    return sorted(
+        links,
+        key=lambda item: ordem.get(item["loja"], len(ranking)),
+    )
+
+
 def criar_relatorio(produto, marca, preco, links):
-    ranking = calcular_ranking_lojas(produto, links)
+    ranking = calcular_ranking_lojas(produto, links, preco_maximo=preco)
+    pesos = obter_pesos_criterios(produto)
     melhor_loja = ranking[0] if ranking else None
 
     linhas_barras = []
     for pos, item in enumerate(ranking, start=1):
         destaque_cls = " melhor" if pos == 1 else ""
-        badge = '<span class="badge">Melhor loja</span>' if pos == 1 else ""
+        badge = '<span class="badge">Maior probabilidade</span>' if pos == 1 else ""
+        largura_barra = min(100.0, max(2.0, item["probabilidade"] * 2.5))
         linhas_barras.append(
             f"""
         <div class="barra-linha{destaque_cls}">
@@ -275,10 +460,16 @@ def criar_relatorio(produto, marca, preco, links):
                     {badge}
                     <small class="motivo">• {item['motivo']} ({item['qtd_links']} link(s))</small>
                 </div>
-                <span class="pontuacao">{item['pontuacao']}%</span>
+                <span class="pontuacao">{item['probabilidade']:.1f}%</span>
             </div>
             <div class="barra-trilha">
-                <div class="barra-preenchimento" style="width: {item['pontuacao']}%;"></div>
+                <div class="barra-preenchimento" style="width: {largura_barra:.1f}%;"></div>
+            </div>
+            <div class="criterios-detalhe">
+                <span>Próximo de Caicó: <strong>{item['score_caico']:.0f}</strong></span>
+                <span>Entrega rápida: <strong>{item['score_entrega']:.0f}</strong></span>
+                <span>Menor preço: <strong>{item['score_preco']:.0f}</strong></span>
+                <span>Índice geral: <strong>{item['score_composto']:.1f}/100</strong></span>
             </div>
         </div>
         """
@@ -301,9 +492,12 @@ def criar_relatorio(produto, marca, preco, links):
     )
 
     destaque_texto = (
-        f"Melhor loja para <strong>{produto}</strong>: "
+        f"Maior probabilidade de melhor escolha para <strong>{produto}</strong>: "
         f"<span class='destaque-nome'>{melhor_loja['loja']}</span> "
-        f"({melhor_loja['pontuacao']}% de aderência)"
+        f"com <strong>{melhor_loja['probabilidade']:.1f}%</strong> de probabilidade "
+        f"(Pesos — Próximo de Caicó: {int(pesos['proximo_caico']*100)}%, "
+        f"Entrega rápida: {int(pesos['entrega_rapida']*100)}%, "
+        f"Menor preço: {int(pesos['menor_preco']*100)}%)"
         if melhor_loja
         else ""
     )
@@ -361,6 +555,7 @@ body {{
     border-left: 4px solid #1769e0;
     border-radius: 8px;
     font-size: 14px;
+    line-height: 1.45;
 }}
 
 .destaque-nome {{
@@ -369,7 +564,15 @@ body {{
 }}
 
 .barra-linha {{
-    margin-bottom: 14px;
+    margin-bottom: 16px;
+    padding-bottom: 12px;
+    border-bottom: 1px solid #eef2f6;
+}}
+
+.barra-linha:last-child {{
+    border-bottom: none;
+    margin-bottom: 0;
+    padding-bottom: 0;
 }}
 
 .barra-topo {{
@@ -411,6 +614,7 @@ body {{
 .pontuacao {{
     font-weight: bold;
     color: #243040;
+    font-size: 15px;
 }}
 
 .barra-trilha {{
@@ -429,6 +633,15 @@ body {{
 
 .barra-linha.melhor .barra-preenchimento {{
     background: #1769e0;
+}}
+
+.criterios-detalhe {{
+    display: flex;
+    flex-wrap: wrap;
+    gap: 14px;
+    margin-top: 6px;
+    font-size: 12px;
+    color: #475569;
 }}
 
 .lojas {{
@@ -479,7 +692,7 @@ body {{
 </section>
 
 <section class="ranking-box">
-    <h2>📊 Tabela de barras — Melhor loja para comprar</h2>
+    <h2>📊 Probabilidade por loja (Próximo de Caicó • Entrega rápida • Menor preço)</h2>
     <p class="melhor-banner">{destaque_texto}</p>
     {''.join(linhas_barras)}
 </section>
@@ -590,7 +803,7 @@ def iniciar_interface():
             cidades_busca = [cidade_selecionada]
 
         links = gerar_links(produto, marca, preco, cidades_busca)
-        links = classificar_links(produto, links)
+        links = classificar_links(produto, links, preco_maximo=preco)
         relatorio = criar_relatorio(produto, marca, preco, links)
 
         if abrir_no_chrome(relatorio.as_uri()):

@@ -1,3 +1,5 @@
+import os
+import shutil
 import webbrowser
 from pathlib import Path
 from urllib.parse import quote, quote_plus
@@ -37,6 +39,38 @@ TODAS_LOJAS = [
     "Pichau",
     "Carrefour",
 ]
+
+
+def abrir_no_chrome(url):
+    caminhos_chrome = [
+        r"C:\Program Files\Google\Chrome\Application\chrome.exe",
+        r"C:\Program Files (x86)\Google\Chrome\Application\chrome.exe",
+        os.path.expandvars(r"%LOCALAPPDATA%\Google\Chrome\Application\chrome.exe"),
+        "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+        "/usr/bin/google-chrome",
+        "/usr/bin/chromium",
+        "/usr/bin/chromium-browser",
+    ]
+
+    executavel = None
+    for caminho in caminhos_chrome:
+        if caminho and os.path.isfile(caminho):
+            executavel = caminho
+            break
+
+    if not executavel:
+        for nome in ("chrome", "google-chrome", "chromium"):
+            encontrado = shutil.which(nome)
+            if encontrado:
+                executavel = encontrado
+                break
+
+    if executavel:
+        webbrowser.register("chrome", None, webbrowser.BackgroundBrowser(executavel))
+        webbrowser.get("chrome").open(url, new=2)
+        return True
+
+    return False
 
 
 def obter_prioridade_produto(produto):
@@ -204,9 +238,8 @@ def calcular_ranking_lojas(produto, links):
     for loja in TODAS_LOJAS:
         if loja in prioridade:
             idx = prioridade.index(loja)
-            # 1º lugar = 98%, 2º = 88%, 3º = 78%, etc.
             pontuacao = max(55, 98 - idx * 10)
-            motivo = f"Alta aderência para \"{produto}\""
+            motivo = f'Alta aderência para "{produto}"'
         else:
             pontuacao = 40
             motivo = "Opção complementar de catálogo"
@@ -488,7 +521,7 @@ def iniciar_interface():
 
     subtitulo = ttk.Label(
         container,
-        text="Preencha os filtros abaixo para buscar nas lojas:",
+        text="Preencha os filtros abaixo para buscar nas lojas (abre no Chrome):",
         font=("Segoe UI", 9),
         foreground="#555555",
     )
@@ -560,12 +593,16 @@ def iniciar_interface():
         links = classificar_links(produto, links)
         relatorio = criar_relatorio(produto, marca, preco, links)
 
-        webbrowser.open(relatorio.as_uri())
-
-        messagebox.showinfo(
-            "Sucesso!",
-            f"Relatório gerado com {len(links)} pesquisas!\nO resultado foi aberto no seu navegador.",
-        )
+        if abrir_no_chrome(relatorio.as_uri()):
+            messagebox.showinfo(
+                "Sucesso!",
+                f"Relatório gerado com {len(links)} pesquisas!\nO resultado foi aberto no Google Chrome.",
+            )
+        else:
+            messagebox.showwarning(
+                "Chrome não encontrado",
+                f"Relatório salvo em:\n{relatorio}\n\nO Google Chrome não foi encontrado neste computador.",
+            )
 
     btn_buscar = tk.Button(
         container,

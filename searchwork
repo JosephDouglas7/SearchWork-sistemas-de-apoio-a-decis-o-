@@ -1,3 +1,4 @@
+import html as html_lib
 import math
 import os
 import shutil
@@ -440,10 +441,14 @@ def classificar_links(produto, links, preco_maximo=None):
     )
 
 
-def criar_relatorio(produto, marca, preco, links):
+def criar_relatorio(produto, marca, preco, links, contato_manutencao=""):
     ranking = calcular_ranking_lojas(produto, links, preco_maximo=preco)
     pesos = obter_pesos_criterios(produto)
     melhor_loja = ranking[0] if ranking else None
+
+    produto_seguro = html_lib.escape(produto)
+    marca_segura = html_lib.escape(marca) if marca else "Qualquer marca"
+    contato_seguro = html_lib.escape(contato_manutencao) if contato_manutencao else "Não informado"
 
     linhas_barras = []
     for pos, item in enumerate(ranking, start=1):
@@ -456,9 +461,9 @@ def criar_relatorio(produto, marca, preco, links):
             <div class="barra-topo">
                 <div class="barra-titulo">
                     <span class="pos">#{pos}</span>
-                    <strong>{item['loja']}</strong>
+                    <strong>{html_lib.escape(item['loja'])}</strong>
                     {badge}
-                    <small class="motivo">• {item['motivo']} ({item['qtd_links']} link(s))</small>
+                    <small class="motivo">• {html_lib.escape(item['motivo'])} ({item['qtd_links']} link(s))</small>
                 </div>
                 <span class="pontuacao">{item['probabilidade']:.1f}%</span>
             </div>
@@ -480,8 +485,8 @@ def criar_relatorio(produto, marca, preco, links):
         linhas_cards.append(
             f"""
         <a href="{item['url']}" class="loja" target="_blank" rel="noopener noreferrer">
-            <strong>{item['loja']}</strong>
-            <span>{item['cidade']}</span>
+            <strong>{html_lib.escape(item['loja'])}</strong>
+            <span>{html_lib.escape(item['cidade'])}</span>
             <small>Abrir pesquisa ↗</small>
         </a>
         """
@@ -492,8 +497,8 @@ def criar_relatorio(produto, marca, preco, links):
     )
 
     destaque_texto = (
-        f"Maior probabilidade de melhor escolha para <strong>{produto}</strong>: "
-        f"<span class='destaque-nome'>{melhor_loja['loja']}</span> "
+        f"Maior probabilidade de melhor escolha para <strong>{produto_seguro}</strong>: "
+        f"<span class='destaque-nome'>{html_lib.escape(melhor_loja['loja'])}</span> "
         f"com <strong>{melhor_loja['probabilidade']:.1f}%</strong> de probabilidade "
         f"(Pesos — Próximo de Caicó: {int(pesos['proximo_caico']*100)}%, "
         f"Entrega rápida: {int(pesos['entrega_rapida']*100)}%, "
@@ -686,9 +691,10 @@ body {{
 </section>
 
 <section class="resumo">
-    <strong>Produto:</strong> {produto}<br>
-    <strong>Marca:</strong> {marca or "Qualquer marca"}<br>
-    <strong>Preço máximo:</strong> R$ {preco_formatado}
+    <strong>Produto:</strong> {produto_seguro}<br>
+    <strong>Marca:</strong> {marca_segura}<br>
+    <strong>Preço máximo:</strong> R$ {preco_formatado}<br>
+    <strong>Contato de manutenção:</strong> {contato_seguro}
 </section>
 
 <section class="ranking-box">
@@ -715,7 +721,7 @@ body {{
 def iniciar_interface():
     janela = tk.Tk()
     janela.title("🔎 Buscador de Produtos")
-    janela.geometry("450x520")
+    janela.geometry("450x575")
     janela.resizable(False, False)
 
     style = ttk.Style()
@@ -738,26 +744,26 @@ def iniciar_interface():
         font=("Segoe UI", 9),
         foreground="#555555",
     )
-    subtitulo.pack(anchor="w", pady=(0, 20))
+    subtitulo.pack(anchor="w", pady=(0, 18))
 
     ttk.Label(container, text="📦 Produto *", font=("Segoe UI", 10, "bold")).pack(
         anchor="w"
     )
     ent_produto = ttk.Entry(container, font=("Segoe UI", 10))
-    ent_produto.pack(fill=tk.X, pady=(3, 12))
+    ent_produto.pack(fill=tk.X, pady=(3, 10))
     ent_produto.focus()
 
     ttk.Label(
         container, text="🏷️ Marca (opcional)", font=("Segoe UI", 10, "bold")
     ).pack(anchor="w")
     ent_marca = ttk.Entry(container, font=("Segoe UI", 10))
-    ent_marca.pack(fill=tk.X, pady=(3, 12))
+    ent_marca.pack(fill=tk.X, pady=(3, 10))
 
     ttk.Label(
         container, text="💰 Preço Máximo (R$) *", font=("Segoe UI", 10, "bold")
     ).pack(anchor="w")
     ent_preco = ttk.Entry(container, font=("Segoe UI", 10))
-    ent_preco.pack(fill=tk.X, pady=(3, 12))
+    ent_preco.pack(fill=tk.X, pady=(3, 10))
 
     ttk.Label(
         container, text="📍 Cidade da Busca *", font=("Segoe UI", 10, "bold")
@@ -767,7 +773,14 @@ def iniciar_interface():
         container, values=opcoes_cidade, state="readonly", font=("Segoe UI", 10)
     )
     combo_cidade.current(0)
-    combo_cidade.pack(fill=tk.X, pady=(3, 22))
+    combo_cidade.pack(fill=tk.X, pady=(3, 10))
+
+    ttk.Label(
+        container,
+        text="🛠️ Contato de manutenção: 996688284",font=("Segoe UI", 10, "bold")
+        
+    ).pack(anchor="w")
+    
 
     def ao_clicar_buscar():
         produto = ent_produto.get().strip()
@@ -804,7 +817,13 @@ def iniciar_interface():
 
         links = gerar_links(produto, marca, preco, cidades_busca)
         links = classificar_links(produto, links, preco_maximo=preco)
-        relatorio = criar_relatorio(produto, marca, preco, links)
+        relatorio = criar_relatorio(
+            produto,
+            marca,
+            preco,
+            links,
+        ) 
+        
 
         if abrir_no_chrome(relatorio.as_uri()):
             messagebox.showinfo(
